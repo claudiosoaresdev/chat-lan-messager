@@ -432,6 +432,12 @@ function selfInfo(s: Session): SelfInfo {
 /** Referência às notificações abertas: sem isso o GC pode levar o clique embora. */
 const openNotifications = new Set<Notification>();
 
+/** Quando o clique numa notificação foi atendido: nesse caso o `activate` do macOS não deve trazer a lista de contatos. */
+let notificationClickedAt = 0;
+const NOTIFICATION_CLICK_WINDOW_MS = 1500;
+/** O `activate` do clique chega perto do `click`, em qualquer ordem: espera um pouco antes de decidir. */
+const ACTIVATE_DELAY_MS = 300;
+
 /** Notificação do sistema quando a conversa do contato não está em foco; o clique traz a conversa. */
 function notifyChat(peerId: string, title: string, body: string) {
   if (chats.get(peerId)?.focused || !Notification.isSupported()) return;
@@ -441,6 +447,7 @@ function notifyChat(peerId: string, title: string, body: string) {
   n.on('close', release);
   n.on('click', () => {
     release();
+    notificationClickedAt = Date.now();
     chats.open(peerId, true);
   });
   n.show();
@@ -1216,4 +1223,11 @@ app.on('window-all-closed', () => {
   }
 });
 
-app.on('activate', () => showMainWindow());
+// Clique no Dock ou no ícone da bandeja mostra a lista. Clique numa notificação também ativa o app (macOS):
+// nesse caso só a conversa aparece.
+app.on('activate', () => {
+  setTimeout(() => {
+    if (Date.now() - notificationClickedAt < NOTIFICATION_CLICK_WINDOW_MS) return;
+    showMainWindow();
+  }, ACTIVATE_DELAY_MS);
+});
